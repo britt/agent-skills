@@ -9,23 +9,23 @@ Coding agents are smart, but left alone they improvise: skipping verification, i
 
 ## Bundles
 
-### Britt's Agent Skills (`agent-skills`)
+### [Britt's Agent Skills]({{< relref "bundles/britts-agent-skills.md" >}}) (`britts-agent-skills`)
 
 Every skill bundled together for AI-assisted development: project setup, product specs, user stories, verification plans, daily planning, and more.
 
-### Project Foundations (`project-foundations`)
+### [Project Foundations]({{< relref "bundles/project-foundations.md" >}}) (`project-foundations`)
 
 A curated bundle for taking a project from concept to merged work: project setup and analysis, issue decomposition, story-point and change-footprint estimates, user stories, verification plans, architecture/dependency/Mermaid diagrams, and agent-driven work on issues and epics.
 
-### LLPM (`llpm`)
+### [LLPM]({{< relref "bundles/llpm.md" >}}) (`llpm`)
 
 LLPM's product-management and project-management skills: requirements, specs, user stories, stakeholders, meetings, triage, risk, timelines, and dependency/critical-path planning.
 
-### Chat (`chat`)
+### [Chat]({{< relref "bundles/chat.md" >}}) (`chat`)
 
 For chat agents rather than coding agents: writing and communication, research, diagrams, requirements, specs, and daily planning. Nothing in it needs a repository, `git`, or the `gh` CLI.
 
-Browse the [Skills](./skill-list/) index for the full catalog of individual skills.
+Compare them side by side on the [Bundles]({{< relref "bundles/_index.md" >}}) page, or browse the [Skills]({{< relref "skill-list.md" >}}) index for the full catalog of individual skills.
 
 ---
 
@@ -61,7 +61,7 @@ Cursor adds the repository through its dashboard based marketplace flow and inst
 
 1. Open **Dashboard → Plugins → Team Marketplaces → Add Marketplace → Import from Repo**
 2. Point it at `britt/agent-skills`
-3. Install `agent-skills`, `project-foundations`, `llpm`, or `chat` from **Customize**
+3. Install `britts-agent-skills`, `project-foundations`, `llpm`, or `chat` from **Customize**
 
 ### Shared `.agents/skills/` Path
 

@@ -21,7 +21,7 @@ copyright = '© 2026 Snugglebear Team Company'
   # Palette lives in assets/css/color/vaporwave.scss, sampled from assets/icon.png
   themeColor = 'vaporwave'
   contentTypeName = 'skills'
-  showMenuItems = 3
+  showMenuItems = 4
   fullWidthTheme = false
   centerTheme = true
   oneHeadingSize = true
@@ -41,6 +41,12 @@ copyright = '© 2026 Snugglebear Team Company'
   name = 'Skills'
   pageRef = '/skill-list'
   weight = 10
+
+[[menu.main]]
+  identifier = 'bundles'
+  name = 'Bundles'
+  pageRef = '/bundles'
+  weight = 20
 
 [[menu.main]]
   identifier = 'github'

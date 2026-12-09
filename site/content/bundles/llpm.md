@@ -1,6 +1,9 @@
 ---
 title: "LLPM (Bundle)"
 description: "LLPM's product-management and project-management skills, bundled for supported coding agents"
+weight: 30
+aliases:
+  - /skills/llpm/
 ---
 
 A curated bundle of LLPM's product-management and project-management skills: requirements, specs, user stories, stakeholders, meetings, triage, risk, and timeline/dependency planning.
@@ -13,6 +16,20 @@ A curated bundle of LLPM's product-management and project-management skills: req
 | Codex CLI | ✓ |
 | OpenCode | ✓ |
 | Cursor | ✓ |
+
+## Install
+
+```bash
+# Claude Code
+/plugin marketplace add britt/agent-skills
+/plugin install llpm@britts-agent-skills
+
+# Codex CLI
+codex plugin marketplace add britt/agent-skills
+codex plugin install llpm@britts-agent-skills
+```
+
+In Cursor, add `britt/agent-skills` as a team marketplace and install `llpm` from **Customize**. See the [home page]({{< relref "_index.md" >}}) for every installation method.
 
 ## Included Skills
 
@@ -38,3 +55,11 @@ A curated bundle of LLPM's product-management and project-management skills: req
 ## How to use it
 
 Install the bundle when product-management and project-management work belongs in one place rather than as separate skills. Each skill in the bundle points back to its canonical definition under `skills/`, so bundle and standalone installs stay in sync.
+
+## Other bundles
+
+- [Britt's Agent Skills]({{< relref "bundles/britts-agent-skills.md" >}}) — every skill in the library in one install, including everything in this bundle.
+- [Project Foundations]({{< relref "bundles/project-foundations.md" >}}) — the engineering side: project setup, change-footprint estimates, diagrams, and agent-driven work on issues and epics. Shares Dependency Mapping, Estimating Work Items, Issue Decomposition, Writing User Stories, and Writing Verification Plans with this bundle.
+- [Chat]({{< relref "bundles/chat.md" >}}) — the subset that works without a repository. Shares Context-Aware Questions, Estimating Work Items, Issue Decomposition, Requirement Elicitation, Stakeholder Updates, Writing Product Specs, and Writing User Stories with this bundle.
+
+See all [Bundles]({{< relref "bundles/_index.md" >}}) side by side.

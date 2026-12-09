@@ -3,7 +3,7 @@ title: "Skills"
 description: "Browse the complete skills library and read a short description under every skill"
 ---
 
-This page maps every skill page in the site, and each entry below includes a short description. The `Project Foundations` bundle appears in its own section for quick access.
+This page maps every skill page in the site, and each entry below includes a short description. Bundles of skills are listed in their own section at the end.
 
 ### Development Workflow
 
@@ -52,8 +52,11 @@ This page maps every skill page in the site, and each entry below includes a sho
 
 - [Daily Planning Ritual]({{< relref "skills/daily-planning-ritual.md" >}}) — Interactive daily planning across work and personal life dimensions.
 
-### Bundle
+### Bundles
 
-- [Chat (Bundle)]({{< relref "skills/chat.md" >}}) — A curated bundle for chat agents rather than coding agents: writing, research, diagrams, requirements, and daily planning.
-- [LLPM (Bundle)]({{< relref "skills/llpm.md" >}}) — A curated bundle of LLPM's product-management and project-management skills.
-- [Project Foundations (Bundle)]({{< relref "skills/project-foundations.md" >}}) — A curated bundle for taking a project from concept to merged work.
+Install a whole set of skills in one step. See the [Bundles]({{< relref "bundles/_index.md" >}}) page to compare them.
+
+- [Britt's Agent Skills (Bundle)]({{< relref "bundles/britts-agent-skills.md" >}}) — Every skill in the library in one install.
+- [Project Foundations (Bundle)]({{< relref "bundles/project-foundations.md" >}}) — A curated bundle for taking a project from concept to merged work.
+- [LLPM (Bundle)]({{< relref "bundles/llpm.md" >}}) — A curated bundle of LLPM's product-management and project-management skills.
+- [Chat (Bundle)]({{< relref "bundles/chat.md" >}}) — A curated bundle for chat agents rather than coding agents: writing, research, diagrams, requirements, and daily planning.

@@ -1,6 +1,9 @@
 ---
 title: "Project Foundations (Bundle)"
 description: "A curated bundle for taking a project from concept to merged work with supported coding agents"
+weight: 20
+aliases:
+  - /skills/project-foundations/
 ---
 
 A curated bundle for taking a project from concept to merged work: project setup and analysis, issue decomposition, story-point and change-footprint estimates, user stories, verification plans, architecture/dependency/Mermaid diagrams, and agent-driven work on issues and epics.
@@ -13,6 +16,20 @@ A curated bundle for taking a project from concept to merged work: project setup
 | Codex CLI | ✓ |
 | OpenCode | ✓ |
 | Cursor | ✓ |
+
+## Install
+
+```bash
+# Claude Code
+/plugin marketplace add britt/agent-skills
+/plugin install project-foundations@britts-agent-skills
+
+# Codex CLI
+codex plugin marketplace add britt/agent-skills
+codex plugin install project-foundations@britts-agent-skills
+```
+
+In Cursor, add `britt/agent-skills` as a team marketplace and install `project-foundations` from **Customize**. See the [home page]({{< relref "_index.md" >}}) for every installation method.
 
 ## Included Skills
 
@@ -37,3 +54,11 @@ A curated bundle for taking a project from concept to merged work: project setup
 ## How to use it
 
 Install the bundle when the full concept-to-plan workflow belongs in one place rather than as separate skills. Each skill in the bundle points back to its canonical definition under `skills/`, so bundle and standalone installs stay in sync.
+
+## Other bundles
+
+- [Britt's Agent Skills]({{< relref "bundles/britts-agent-skills.md" >}}) — every skill in the library in one install, including everything in this bundle.
+- [LLPM]({{< relref "bundles/llpm.md" >}}) — the product- and project-management side: requirements, specs, stakeholders, triage, risk, and timelines. Shares Dependency Mapping, Estimating Work Items, Issue Decomposition, Writing User Stories, and Writing Verification Plans with this bundle.
+- [Chat]({{< relref "bundles/chat.md" >}}) — for chat agents with no repository. Shares Architecture Diagramming, Estimating Work Items, Issue Decomposition, Mermaid Diagrams, and Writing User Stories with this bundle.
+
+See all [Bundles]({{< relref "bundles/_index.md" >}}) side by side.

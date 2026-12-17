@@ -2,7 +2,7 @@
 name: estimating-change-footprint
 description: Use when writing or refining a GitHub issue that needs a cost estimate, when asked to estimate, size, budget or forecast agent spend on work, or when deciding whether an item is an issue or an epic - gives an issue a change footprint (expected lines changed and expected files read, each in a bucket) that predicts coding-agent token spend, recorded as labels, a Footprint section, and a project field
 metadata:
-  version: "0.2.0"
+  version: "0.2.1"
   calibration: "2026-11 · sandgardenhq/gloria.dev · 103 issues"
 ---
 
@@ -316,5 +316,4 @@ Item: "Add a `--json` flag to `shiplog list` so the output can be piped to jq. T
 - **`estimating-work-items`** (story points) can run alongside this skill. Points answer "how big is this relative to other work"; footprint answers "what will the agent spend". An issue may carry both a `points-<n>` label and `diff-`/`reads-` labels. When a repo uses both, write the Footprint section directly after the Estimate section.
 - **`issue-decomposition`** runs this skill for every child it produces and keeps each one at XL or below; the epic's footprint is the sum.
 - **`writing-user-stories`** treats a story above XL, or at R4, as a sign the story is too large.
-- **`working-on-an-issue`** reads the `Change:` list as a starting plan and the `Read:` list as the files to load first; it appends the `Actual:` line when it finishes.
 - **Miranda** parses the labels, the first two lines of the Footprint section (buckets, numbers, expected tokens, band, calibration tag) and the provenance line into its warehouse (`dim_issue.footprint_*`), and holds them against measured lines, files read and tokens there. It does not parse the `Actual:` line; the warehouse's own measurements are the comparison.

@@ -9,7 +9,7 @@ description: Use when asked to work on, implement, drive, or coordinate a GitHub
 
 ## Overview
 
-You are the **coordinator**, not the implementer. Each child issue is implemented by its own isolated workspace running the `working-on-an-issue` skill. Your job is to read the epic, map the dependencies, fan the children out, watch them, unblock them, link dependent PRs into GitHub stacks, keep those stacks linear, and report. You never implement a child yourself and you never merge.
+You are the **coordinator**, not the implementer. Each child issue is implemented by its own isolated workspace running the `working-on-an-issue` skill, which also runs a code review of its own PR and fixes the findings before it reports done. Child PRs therefore arrive already reviewed. Your job is to read the epic, map the dependencies, fan the children out, watch them, unblock them, link dependent PRs into GitHub stacks, keep those stacks linear, and report. You never implement a child yourself and you never merge.
 
 **Core principle:** Understand → Map dependencies → Fan out → Watch → Unblock → Verify → Report
 
@@ -145,7 +145,9 @@ Constraints from the epic:
 - <every standing instruction from the epic thread, verbatim, e.g. "Reviews happen on each PR. Do NOT merge anything.">
 - Branch name: issue-<child>-<short-slug>, based on <base branch>. Push it as soon as it exists.
 - PR base: <base branch>. The PR body must contain "Fixes #<child>", "Part of #<epic>", a "## Assumptions"
-  section, and a "## Verification" section with the verification log.
+  section, a "## Verification" section with the verification log, and the "## Code review" section that
+  working-on-an-issue's review step writes, plus "## Recommended follow-up issues" if the review found
+  anything out of scope.
 - History contract (the PR is part of a GitHub stack, which only merges when its history is linear):
   before opening the PR, and again after every round of review fixes, squash your branch to EXACTLY ONE
   commit whose parent is the current head of origin/<base branch> (`git fetch origin && git rebase
@@ -160,7 +162,9 @@ Constraints from the epic:
 - Genuinely blocked (contradictory requirements, missing credentials): comment on #<child> with exactly
   what you need, then end your turn with the single line: EPIC-CHILD-BLOCKED issue=<child> reason=<one sentence>
 
-When the PR is open, end your turn with the single line (full PR URL, not a number):
+When the PR is open AND working-on-an-issue's review step has finished (a review came back clean, or the
+round cap was hit and the unresolved findings are listed in the PR), end your turn with the single line
+(full PR URL, not a number):
 EPIC-CHILD-DONE issue=<child> branch=<branch> pr=<https://github.com/owner/repo/pull/N>
 ```
 
@@ -274,7 +278,7 @@ A child in `asking` stopped without a sentinel line. Read the assistant text at 
 
 Every relay is a decision made on the developer's behalf — it goes in `notes` and in the report. Never shut down a child for asking; shut one down only when it is still `working` past the wall-clock budget with no pushed commits, and say so.
 
-**Review fixes go into the layer's single commit.** When findings are relayed to a child, its instruction ends with the history contract from step 4: squash the fixes into the one commit, rebase onto the current head of the layer below, push with `--force-with-lease`, then the sentinel. A layer that moves this way triggers the cascade in step 7 for everything above it, so relay review findings to lower layers first and let each cascade finish before relaying to the next layer up.
+**Review fixes go into the layer's single commit.** You do not produce findings yourself; these come from the developer or a reviewer on the PR. When findings are relayed to a child, its instruction ends with the history contract from step 4: squash the fixes into the one commit, rebase onto the current head of the layer below, push with `--force-with-lease`, then the sentinel. A layer that moves this way triggers the cascade in step 7 for everything above it, so relay review findings to lower layers first and let each cascade finish before relaying to the next layer up.
 
 ### 9. Verify
 
@@ -285,7 +289,13 @@ gh pr view <url> --json number,url,state,isDraft,baseRefName,headRefName,body,me
 gh pr diff <url> --name-only | sort > /tmp/epic-<number>/files-<child>.txt
 ```
 
-Checks: open, not draft, expected base, body contains `Fixes #<child>` (a `Refs #<child>` means the child is **incomplete** — report it that way), `## Assumptions`, and `## Verification`. Read CI status once; do not wait on it.
+Checks: open, not draft, expected base, body contains `Fixes #<child>` (a `Refs #<child>` means the child is **incomplete** — report it that way), `## Assumptions`, `## Verification`, and `## Code review`. Read CI status once; do not wait on it.
+
+**Child PRs arrive already reviewed. Do not review them again.** `working-on-an-issue` reviews each PR and fixes the findings before the child reports done, so a second review from you costs tokens and produces findings no child was asked to act on. Treat the child's review record as part of its result:
+
+- From `## Code review`, append the outcome to the child's `notes`: `review=clean`, or `review=unresolved: <each finding>` if the round cap was hit with findings left.
+- From `## Recommended follow-up issues`, append every entry to `notes` as `follow-up: <title> (<why>)`. Do not file them, and do not send them back to the child to fix: they are out of the child's scope by definition.
+- A PR with no `## Code review` section was handed over unreviewed. `ws_send` the child: "Your PR has no Code review section. Run the review step of working-on-an-issue, record it in the PR body, then end with the EPIC-CHILD-DONE line again," and set its phase back to `running`. Without `ws_send`, record `review=missing` in `notes` and report it.
 
 Then intersect the changed-file lists pairwise (`comm -12`), skipping pairs that are both in the same chain, since those already build on each other. Two PRs that touch the same file are a dependency the issues did not declare, so treat them as a chain: pick the landing order (a chain member before a standalone PR; otherwise the smaller change goes second; a standalone joining a chain rebases onto the chain's top) and `ws_send` the second PR's agent — "Rebase your single commit onto `origin/<first headRefName>` with `--force-with-lease`, retarget the PR base to that branch with `gh pr edit --base`, then end with the EPIC-CHILD-DONE line again" — set its phase back to `running` so the loop catches the second sentinel, then link the pair with `gh stack link` as in step 7. The child does the rebase, not you: it has the context to resolve conflicts in code you never read.
 
@@ -304,12 +314,13 @@ Read the trunk's rulesets once (`gh api repos/<owner>/<repo>/rules/branches/<tru
 
 ### 10. Report
 
-Post one new comment on the epic containing, per child: issue, PR link, base branch, CI state, workspace link (`ws_link`), stack number (or "standalone"), and the `notes` (assumptions, relayed decisions, open questions, blocked reasons). For each stack, give the one-line landing instruction: `gh stack merge <stack-number> --squash` merges the whole chain atomically and in order, one squash commit per layer on the trunk (match the repository's usual merge method if it differs; every layer is already a single commit, so the content is the same either way). Standalone PRs merge individually in any order. Then reply to the developer with the same table.
+Post one new comment on the epic containing, per child: issue, PR link, base branch, CI state, workspace link (`ws_link`), stack number (or "standalone"), the review outcome (clean, unresolved findings, or missing), and the `notes` (assumptions, relayed decisions, open questions, blocked reasons). After the table, add a **Recommended follow-up issues** list that gathers every child's follow-ups in one place, each with its title, why it matters, and the PR it came from, so the developer can decide which to file. For each stack, give the one-line landing instruction: `gh stack merge <stack-number> --squash` merges the whole chain atomically and in order, one squash commit per layer on the trunk (match the repository's usual merge method if it differs; every layer is already a single commit, so the content is the same either way). Standalone PRs merge individually in any order. Then reply to the developer with the same table.
 
 - Links, not raw handles — they are clickable.
 - Leave child workspaces and agents alive. Reviewers send follow-ups to the agent that wrote the PR; tear one down only when the developer asks — removing a workspace deletes its worktree and any uncommitted work in it.
 - Do not tick the epic's task list by hand; `Fixes #<child>` closes each child on merge.
 - If any child is `blocked`, `failed`, `skipped`, `stalled`, `asking`, or `not-started`, the epic is not done. Say so plainly, and list every unanswered question.
+- A child whose review ended with unresolved findings, or was never run, is reported that way next to its PR.
 
 ## Absolute Rules
 
@@ -321,6 +332,7 @@ Post one new comment on the epic containing, per child: issue, PR link, base bra
 - **One commit per layer, always linear**: a layer is a single squashed commit on the current head of the layer below; a layer never merges its base or the trunk into itself
 - **Cascade bottom-up, with lease**: when a layer moves, every layer above is rebased onto it in order, each push `--force-with-lease`; never leave a chain half-cascaded
 - **Stopped is not done**: only the `EPIC-CHILD-DONE` line plus a verified PR counts
+- **Child PRs arrive reviewed**: never run your own review of a child PR; its review record and recommended follow-up issues are part of its result and go in the report
 - **Answer how, escalate what**: relayed decisions are logged; product decisions are not invented
 - **Report honestly**: skipped, blocked, stalled, asking, and failed children are listed, not summarised away
 
@@ -356,6 +368,8 @@ Post one new comment on the epic containing, per child: issue, PR link, base bra
 |---------|-----|
 | Calling the runner's CLI directly in steps 1–10 | Every tool-specific command belongs in `runner.sh`; the process must read the same whichever runner is bound |
 | Passing a runner's own state word into the poll loop | `ws_state` returns only `working`/`stopped`/`gone`; do the mapping inside the function, once |
+| Running your own code review of a child PR | The child already reviewed and fixed it; read its `## Code review` section and carry its follow-ups into the report |
+| Sending a child's recommended follow-up issues back to it as fixes | They are out of that child's scope; list them in the report for the developer |
 | Treating a stopped agent as finished | Stopped is the normal end of a turn; only the sentinel line plus `gh pr view` is done, everything else is `asking` or `stalled` |
 | Treating a runner's `blocked` as GitHub's `BLOCKED` | A runner's `blocked` means "waiting for input" (classify it as `stopped`, phase `asking`); GitHub's `BLOCKED` merge state usually means CI is still running |
 | Trusting a sentinel found in the transcript | A cursorless transcript returns tool output too, so a quoted `EPIC-CHILD-DONE` can match; only the sentinel **plus** a verified `gh pr view` is `done` |

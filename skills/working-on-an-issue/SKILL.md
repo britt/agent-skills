@@ -1,6 +1,6 @@
 ---
 name: working-on-an-issue
-description: Use when asked to work on, read, or implement a GitHub issue - hands-off workflow (understand, scoped recon, verification plan, implementation plan, implement, verify, PR) with no mid-flow approval gates; assumptions are documented in the plan and PR, and developer review happens on the pull request
+description: Use when asked to work on, read, or implement a GitHub issue - hands-off workflow (understand, scoped recon, verification plan, implementation plan, implement, verify, PR, code review and fix) with no mid-flow approval gates; assumptions are documented in the plan and PR, and the developer reviews a pull request that has already been code reviewed and had its findings fixed
 ---
 
 # Working on an Issue
@@ -9,9 +9,9 @@ description: Use when asked to work on, read, or implement a GitHub issue - hand
 
 ## Overview
 
-A hands-off workflow for implementing GitHub issues. There are no approval gates before the pull request: the developer reviews finished work on the PR, so every judgment call you make must be recorded where they will see it.
+A hands-off workflow for implementing GitHub issues. There are no approval gates before the pull request: the developer reviews finished work on the PR, so every judgment call you make must be recorded where they will see it. The PR goes through a code review, and its findings are fixed, before the developer is asked to look at it.
 
-**Core principle:** Understand → Update project status → Recon → Plan verification → Plan implementation → Implement → Verify → PR
+**Core principle:** Understand → Update project status → Recon → Plan verification → Plan implementation → Implement → Verify → PR → Review and fix
 
 **Create TodoWrite todos for the pre-flight checklist and each numbered step below.**
 
@@ -22,7 +22,7 @@ A hands-off workflow for implementing GitHub issues. There are no approval gates
 
 ## When NOT to Use
 
-- Issue is epic-sized (bigger than 8 points by `estimating-work-items`, or labelled `epic`) or bundles multiple independent changes → run `issue-decomposition` first
+- Issue is labelled `epic` or bundles multiple independent changes → run `issue-decomposition` first. The sizing check in step 1 catches an issue that is too big without either signal
 - Issue is too vague to restate as testable acceptance criteria → run `requirement-elicitation`, or comment on the issue with your questions, and stop
 - Triaging or labeling incoming issues → `triage-new-issues`
 
@@ -123,11 +123,52 @@ Push the branch and create the PR: `gh pr create`. The PR body must include:
 - Assumptions made (from the plan)
 - Verification log results
 
-**The PR is the approval gate.** Everything a reviewer needs to judge the work goes in it.
+**The PR is the approval gate.** Everything a reviewer needs to judge the work goes in it. It is not ready for the developer yet: step 9 comes first.
+
+### 9. Review and Fix
+
+Start as soon as the PR exists. Nobody has to ask for the review, and the developer should not see the PR as finished until this step is done.
+
+**Each round:**
+
+1. **Review the PR diff against its base branch.** Use the first reviewer on this list that the harness has:
+   1. Claude Code's `/code-review` on the PR, for example `/code-review high <PR#>`
+   2. `superpowers:requesting-code-review`
+   3. A fresh subagent given the PR diff (`gh pr diff <PR#>`) and the issue text, and nothing else. Leave out the plan, your reasoning, and any summary of what you did: a reviewer that has heard the implementer's view tends to agree with it.
+
+   If the harness has none of the three, write that in the review record and hand the PR over as unreviewed. Rereading your own diff does not count as a review.
+2. **Sort every finding.** A finding is **in scope** if it is about the PR's own changes and what the issue asked for. Everything else is **out of scope**: an existing bug in a file the PR touched, an unrelated improvement, anything the issue didn't ask for.
+3. **Fix every in-scope finding.** Each fix follows the step 6 rules: one commit per logical change, with the issue referenced in the message. Disagreeing with a finding is not a reason to skip it. The one exception is a finding you can show is factually wrong, with a command's output or a test: record it as rejected, with that evidence, and leave the code alone.
+4. **Don't fix out-of-scope findings.** Fixing them is scope creep. List each one in the PR under `## Recommended follow-up issues` with a one-line title and why it matters, so the developer can decide whether to file it. Don't file the issues yourself.
+5. **Re-run the verification plan** (step 7) and update the verification log in the PR. A failure is handled as in step 7. Never leave the PR with failing verification.
+6. **Push, then start the next round** with a new review of the updated PR.
+
+**Stop** when a round returns no in-scope findings, or after **3 rounds**, whichever comes first. If in-scope findings remain after round 3, list them in the PR as unresolved. Do not start a fourth round and do not describe the PR as clean.
+
+**Record the review in the PR body** (`gh pr edit <PR#> --body-file <file>`), under `## Code review`. For each round, give the reviewer used, every finding, and what happened to it: the commit that fixed it, `rejected` with the evidence, `out of scope` (and listed under Recommended follow-up issues), or `unresolved`. A round with no findings is recorded too ("Round 2: no findings"). If your instructions squash the branch (for example a one-commit history contract from `working-on-an-epic`), name the squashed commit.
+
+```markdown
+## Code review
+
+Reviewer: `/code-review high`
+
+- Round 1: 2 findings
+  - Empty input reaches `parse()` unguarded: fixed in `a1b2c3d`
+  - `retry()` swallows the timeout error (code from before this PR): out of scope, see follow-ups
+- Round 2: no findings
+
+## Recommended follow-up issues
+
+- **`retry()` swallows timeout errors**: callers can't tell a timeout from success, so failed uploads are reported as done
+```
+
+Only now is the PR ready for the developer.
 
 ## Absolute Rules
 
 - **No scope creep**: Only implement what's specified
 - **Assumptions documented, never silent**: Narrowest reasonable interpretation, recorded in plan and PR
 - **Verification before PR**: The task is incomplete until verification passes
+- **Reviewed before handoff**: The PR isn't done until a review comes back clean or the 3-round cap is hit, and the review is recorded on the PR
+- **Fix in-scope findings, list the rest**: Out-of-scope findings become recommended follow-up issues in the PR, never fixes
 - **Blocked = comment and stop**: Comment on the issue and stop — do not guess through contradictions

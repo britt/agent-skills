@@ -51,5 +51,8 @@ Children end with a machine-readable `EPIC-CHILD-DONE` or `EPIC-CHILD-BLOCKED` l
 **Answer how, escalate what**
 When a child stops with a question, the coordinator answers "how" questions from the epic thread and repo conventions and logs the decision. Product or scope questions are never invented; the child is told to implement only what the issue states and list the open question in the PR. Where the runner cannot message a running child, questions are recorded and reported rather than guessed at — and never resolved by the coordinator doing the work itself.
 
+**Child PRs arrive reviewed**
+`working-on-an-issue` reviews each child's PR and fixes the findings before the child reports done, so the coordinator does not review child PRs again. It reads each PR's code review record, and its final report gathers every child's recommended follow-up issues in one list for the developer.
+
 **Never merges, reports honestly**
 The PR is each child's approval gate, exactly as in `working-on-an-issue`. The final comment on the epic lists every child's PR, base branch, CI state, workspace link, and stack number with the one-line `gh stack merge` instruction per chain, and names any child that was skipped, blocked, asking, or failed instead of summarising it away. Child workspaces are left alive for reviewers.

@@ -3,7 +3,7 @@ title: "Working on an Issue"
 description: "Hands-off implementation of GitHub issues, reviewed at the PR"
 ---
 
-Implement a GitHub issue end to end without mid-flow approval gates: scoped reconnaissance, verification-first planning, TDD implementation, and a pull request that serves as the single review point.
+Implement a GitHub issue end to end without mid-flow approval gates: scoped reconnaissance, verification-first planning, TDD implementation, and a pull request that is code reviewed and fixed before it reaches the developer as the single review point.
 
 ## Supported coding agents
 
@@ -29,7 +29,7 @@ Before proceeding, the agent confirms the pre-flight checklist:
 - Repository cloned and a work branch created (`issue-<number>-<short-slug>`)
 - `CLAUDE.md` exists (or run `setting-up-a-project` first)
 
-Not every issue qualifies. Epic-sized issues that bundle independent changes are routed to `issue-decomposition` first, and issues too vague to restate as testable acceptance criteria are routed to `requirement-elicitation` instead of being implemented on guesswork.
+Not every issue qualifies. Issues labelled `epic`, and issues that bundle independent changes, are routed to `issue-decomposition` first, and issues too vague to restate as testable acceptance criteria are routed to `requirement-elicitation` instead of being implemented on guesswork.
 
 ## Features
 
@@ -47,6 +47,9 @@ The verification plan (via `writing-verification-plans`) is written before the i
 
 **Assumptions documented, scope protected**
 Ambiguity is resolved with the narrowest interpretation and recorded in the plan and PR — but assumptions may only resolve *how*, never shrink *what* the issue asks for. `Fixes #<number>` is used only when every named request is addressed; anything split out or deferred is flagged with `Refs #<number>` instead.
+
+**Reviewed and fixed before handoff**
+As soon as the PR is open, the agent runs a code review of it with the best reviewer the harness has: Claude Code's `/code-review`, then `superpowers:requesting-code-review`, then a fresh subagent that sees only the diff and the issue. It fixes every finding that is about the PR's own changes, re-runs the verification plan, pushes, and reviews again, until a review comes back clean or three rounds have run. Findings outside the issue's scope are not fixed. They are listed in the PR as recommended follow-up issues. The PR body records what each round found and the commit that fixed each finding.
 
 **Clear stop conditions**
 When genuinely blocked — missing credentials, contradictory requirements — the agent comments on the issue and stops instead of guessing through it.

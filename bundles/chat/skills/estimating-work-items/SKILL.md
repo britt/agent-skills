@@ -2,7 +2,7 @@
 name: estimating-work-items
 description: Use when writing or refining a GitHub issue, epic, or other work item that needs a size, when asked to estimate, point, or size work, or when deciding whether an item is an issue or an epic - gives an issue one story-point estimate on a powers-of-two scale (1, 2, 4, 8) and an epic the sum of its children's points, with no upper limit, recorded as a label, an Estimate section, and a project field
 metadata:
-  version: "1.4.0"
+  version: "1.4.1"
 ---
 
 # Estimating Work Items
@@ -230,4 +230,4 @@ Item: "Add a `--json` flag to `shiplog list` so the output can be piped to jq. T
 - `issue-decomposition` runs this skill for every proposed issue and keeps each one at 8 or less; anything bigger becomes an epic whose points are the sum of its children.
 - `timeline-planning` reads the `points-<n>` label or the first line of the Estimate section and converts points to durations with a mapping the user confirms.
 - `writing-user-stories` treats INVEST "Small" as 8 points or less on this scale.
-- `working-on-an-issue` sends anything bigger than 8, or labelled `epic`, to `issue-decomposition` first; `working-on-an-epic` expects every child issue at 8 or less.
+- `working-on-an-epic` expects every child issue at 8 or less.

@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "britts-agent-skills",
-  "version": "7.5.0",
+  "version": "7.6.0",
   "description": "Britt's Agent Skills - a collection of skills for coding agents to enhance AI-assisted development workflows",
   "owner": {
     "name": "Britt Crawford",
@@ -15,7 +15,7 @@
       "name": "britts-agent-skills",
       "displayName": "Britt's Agent Skills",
       "description": "All skills bundled together for AI-assisted development: project setup, product specs, user stories, verification plans, daily planning, and more",
-      "version": "7.5.0",
+      "version": "7.6.0",
       "author": {
         "name": "Britt Crawford",
         "email": "britt@brittcrawford.com"
@@ -27,7 +27,7 @@
     {
       "name": "project-foundations",
       "description": "A curated bundle for taking a project from concept to merged work: project setup and analysis, issue decomposition, story-point and change-footprint estimates, user stories, verification plans, architecture/dependency/Mermaid diagrams, and agent-driven work on issues and epics",
-      "version": "2.12.0",
+      "version": "2.13.0",
       "author": {
         "name": "Britt Crawford",
         "email": "britt@brittcrawford.com"
@@ -315,8 +315,8 @@
     },
     {
       "name": "working-on-an-epic",
-      "description": "Coordinate a GitHub epic: fan child issues out to separate agent workspaces, track them to reviewable PRs in linear GitHub stacks, and report on the epic",
-      "version": "3.1.0",
+      "description": "Coordinate a GitHub epic: start each child issue in its own agent workspace as soon as its blockers are done, assemble dependent PRs into linear GitHub stacks by rebase once they are built, and report on the epic",
+      "version": "4.0.0",
       "author": {
         "name": "Britt Crawford"
       },

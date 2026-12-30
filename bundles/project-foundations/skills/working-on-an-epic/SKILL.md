@@ -9,9 +9,11 @@ description: Use when asked to work on, implement, drive, or coordinate a GitHub
 
 ## Overview
 
-You are the **coordinator**, not the implementer. Each child issue is implemented by its own isolated workspace running the `working-on-an-issue` skill, which also runs a code review of its own PR and fixes the findings before it reports done. Child PRs therefore arrive already reviewed. Your job is to read the epic, map the dependencies, fan the children out, watch them, unblock them, link dependent PRs into GitHub stacks, keep those stacks linear, and report. You never implement a child yourself and you never merge.
+You are the **coordinator**, not the implementer. Each child issue is implemented by its own isolated workspace running the `working-on-an-issue` skill, which also runs a code review of its own PR and fixes the findings before it reports done. Child PRs therefore arrive already reviewed. Your job is to read the epic, map the dependencies, start every child the moment the issues it depends on are done, watch them, unblock them, assemble dependent PRs into GitHub stacks by rebase once they are built, keep those stacks linear, and report. You never implement a child yourself and you never merge.
 
-**Core principle:** Understand → Map dependencies → Fan out → Watch → Unblock → Verify → Report
+**Core principle:** Understand → Map dependencies → Start whatever is unblocked → Watch → Unblock → Assemble stacks → Verify → Report
+
+**Follow the dependency graph, stack afterwards.** A child starts the moment every issue it depends on is done, on a branch that already contains that work; a child with no blockers starts at fan-out. A child waits only for issues it actually depends on, never for a sibling or for whichever layer happens to sit below it in the stack. Children that share a blocker build in parallel on that blocker's branch, and the linear order a stack needs is imposed afterwards by rebase: each layer's single commit is moved onto the finished layer below it. This holds when the developer asks for a stack as well: a stack is the shape of the result, not the order of the work.
 
 **This skill names no workspace tool.** Everything tool-specific is confined to seven shell functions you bind once, in step 0, to whatever workspace manager this machine has. Every later step calls those functions and nothing else.
 
@@ -113,25 +115,38 @@ gh pr list --state all --search "Fixes #<child> in:body" --json number,url,state
 gh pr list --state all --limit 200 --json number,url,state,headRefName | jq '.[] | select(.headRefName | startswith("issue-<child>-"))'
 ```
 
-Also ask the runner whether a workspace for this child already exists (its own list/search command, or the presence of `issue-<child>-*` in `git worktree list` and `git branch -a`). An existing open or merged PR means the child is done — record it. An existing workspace means **adopt** it: get its agent with `ws_agent` and poll that instead of creating a duplicate.
+Also ask the runner whether a workspace for this child already exists (its own list/search command, or the presence of `issue-<child>-*` in `git worktree list` and `git branch -a`). An existing open or merged PR means the child is done — record it. If that child is above the bottom of a chain (step 2), read the PR's `baseRefName`: based on the layer below, it is already in place; based on anything else, it still needs stack assembly (step 7). An existing workspace means **adopt** it: get its agent with `ws_agent` and poll that instead of creating a duplicate.
 
 ### 2. Map Dependencies
 
 From each child's body and comments, collect `Blocked by #N`, `Depends on #N`, `After #N`, and "needs X from #N" phrasing (the same signals `dependency-mapping` reads).
 
-Then turn the graph into **chains**. A chain is one connected component of the dependency graph, ordered by repeatedly taking the lowest-numbered child whose blockers are all already placed. Each chain becomes one GitHub stack, bottom to top, and each child in a chain is spawned only when the child below it is `done`, based on that child's branch. Children with no dependency edges are standalone: spawned immediately against the base branch and never stacked.
+Then turn the graph into **chains**. A chain is one connected component of the dependency graph, ordered by repeatedly taking the lowest-numbered child whose blockers are all already placed. Each chain becomes one GitHub stack, bottom to top. Children with no dependency edges are standalone and stay unstacked, unless step 9 finds two PRs changing the same file, which is a dependency the issues did not declare.
 
-- A child with two blockers does not fit a linear stack, so its whole component is linearised into one chain. The cost is that a child with no blocker of its own, which is in the chain only because something above depends on it too, is spawned in sequence instead of in parallel. Accept that cost: it means no child ever has to be rebased onto a *sibling*, and the only cascades are the ordinary bottom-up ones in step 7. Say which children were serialised this way in the kickoff comment.
-- Every layer above the bottom is rebuilt on top of the layer below whenever that layer moves (review fixes, a trunk rebase). Budget for it: a chain of N layers costs up to N-1 short rebase rounds each time the bottom changes, so keep chains short and land them promptly.
-- A blocker that is `skipped`, `blocked`, or `failed` never resolves; everything above it in the chain is recorded as `not-started: blocked by #N` and never spawned against the base branch to "work around" it.
-- **Concurrency cap: 4 children in flight** unless the developer states a different number. `running` and `asking` children hold a slot; every other phase frees one. The bottom of every chain and every standalone child is ready at once; queued children start in chain order, then issue-number order.
+**A chain is a stacking order, not a spawn order.** When a child starts is decided by its own blockers alone:
+
+| The child declares | It is ready when | Its start base is |
+|--------------------|------------------|-------------------|
+| no blockers | at fan-out | the base branch |
+| exactly one blocker | that blocker is `done`, verified (step 6), with its branch on origin | the blocker's branch |
+| two or more blockers | the highest of its blockers in the chain order is *in place* (step 7), so that one branch holds all of them | that blocker's branch |
+
+A blocker whose PR is already `MERGED` counts as done, and its work is in the base branch: leave it out when counting blockers.
+
+- Children that share a blocker become ready together and build in parallel, each on the blocker's branch. Only one of them can sit directly on that blocker in the stack; step 7 rebases the others into line once they are built.
+- A child with two blockers, or a blocker with two dependents, does not fit a linear stack, so its whole component is linearised into one chain. A layer can therefore sit on a layer it does not depend on. That never delays a start; it only fixes which layer each PR is rebased onto. Say which children were ordered this way in the kickoff comment.
+- Once a chain is assembled, every layer above the bottom is rebuilt on top of the layer below whenever that layer moves (review fixes, a trunk rebase). Budget for it: a chain of N layers costs up to N-1 short rebase rounds each time the bottom changes, so keep chains short and land them promptly.
+- A blocker that is `skipped`, `blocked`, or `failed` never resolves. Every child that depends on it, directly or through another child, is recorded as `not-started: blocked by #N` and never started against the base branch to "work around" it. Children that do not depend on it carry on, and it is left out of the stacking order (step 7).
+- **Concurrency cap: 4 children in flight** unless the developer states a different number. The cap counts every child that is `running`, whatever it is running for; an `asking` child keeps its slot while `ws_send` can answer it and frees it otherwise. Ready children start in issue-number order, as many as the cap allows; a ready child without a slot is `not-started` with `queued` in `notes`. When a slot frees, a ready child gets it first, in issue-number order; assembly rounds, cascades and retries take the slots that are left. The cap limits how many children run at once; it is never a reason to hold back a ready child while a slot is free.
 - **Wall-clock budget: 6 hours**, or the developer's stated deadline if they gave one. At the deadline, report whatever state exists; a child still `working` is listed as in progress with its link, not cancelled.
 
 ### 3. Update Project Status and Announce
 
 Move the epic to an "in progress" status in every GitHub Project it belongs to, using the GraphQL procedure from `working-on-an-issue` step 2. Failures here are recorded as caveats, never blockers.
 
-Post one kickoff comment on the epic listing the plan: chains and standalone children, base branch, concurrency cap, which children were serialised by linearisation, which children (if any) were skipped and why, and — if `ws_send` is unavailable — that questions from children will be reported rather than answered mid-flight. The final report (step 10) is a second, new comment. Never edit the epic body.
+Post one kickoff comment on the epic listing the plan: chains (as stacking orders) and standalone children, base branch, which children start now and what each of the others is waiting on, that each chain is assembled into a stack by rebase as its layers finish (so a PR may open against one branch and be retargeted during assembly), the concurrency cap, which children were ordered by linearisation, which children (if any) were skipped and why, and — if `ws_send` is unavailable — that questions from children will be reported rather than answered mid-flight. The final report (step 10) is a second, new comment. Never edit the epic body.
+
+If the developer asked for a stack, tell them in your reply as well: each child starts as soon as its own blockers are done, children with the same blocker build in parallel, and the stack order is put together by rebase as the layers finish, because a stack built strictly one layer at a time makes children wait for work they do not depend on.
 
 ### 4. Write the Child Prompt
 
@@ -168,11 +183,26 @@ round cap was hit and the unresolved findings are listed in the PR), end your tu
 EPIC-CHILD-DONE issue=<child> branch=<branch> pr=<https://github.com/owner/repo/pull/N>
 ```
 
-For a child above the bottom of a chain (step 7), `<base branch>` is the head branch of the child directly below it, and the prompt adds: "Your workspace is based on branch `<below-branch>` (PR `<url>`, not yet merged). It already contains the work from <every issue below in the chain, e.g. #41 and #42>; import it, do not recreate or modify it. Open your PR against `<below-branch>`. The coordinator will link it into a GitHub stack; do not retarget it or write merge-order notes yourself. When the coordinator tells you `<below-branch>` has moved, rebase your single commit onto its new head (`git rebase --onto origin/<below-branch> <old base sha>`), resolve any conflict in your own code, keep it one commit, and push with `--force-with-lease`."
+`<base branch>` in a child's prompt is that child's **start base** from step 2: the epic's base branch for a child with no blockers, a blocker's real branch (read from its PR's `headRefName`) for the rest. So a prompt is written when its child becomes ready, not before. Every chain member gets this block inserted before the closing "When the PR is open" paragraph, every slot filled:
 
-If `ws_send` is unavailable, drop the last sentence and the "the coordinating session may answer a how-question" clause: with no inbox, the child must be fully self-sufficient, and a chain layer that needs a cascade is respawned in step 8 rather than messaged.
+```
+Stack. Your PR is one layer of a GitHub stack that the coordinator assembles.
+<Your workspace is based on branch <start base> (PR <url>, not yet merged). It already contains the work
+from <every issue this one depends on, directly or through another child, e.g. #41 and #42>; import it,
+do not recreate or modify it. | Your workspace is based on <base branch>; this issue depends on no other
+child.>
+- Open your PR against <start base>. Do not retarget it or write merge-order notes yourself.
+- After you report done, the coordinator may send a stack assembly message naming a different branch to
+  sit on, or tell you the branch under you has moved. Either way you move your single commit onto the
+  branch it names, resolve any conflict in your own code, keep it one commit, and push with
+  `--force-with-lease`.
+```
+
+If `ws_send` is unavailable, drop the "the coordinating session may answer a how-question" clause: with no inbox, the child must be fully self-sufficient. The stack block stays as written; step 7 delivers assembly by restarting the agent instead of by message.
 
 ### 5. Fan Out
+
+**Spawn every ready child in one pass, up to the cap:** every child with no blockers, whether it is standalone, a chain bottom, or a layer further up. A child that is not ready gets a ledger row too: `not-started` with `waiting on #N` in `notes` (or `queued`, or `blocked by #N`; `skipped` children get `skipped`), and `-` for workspace, agent and link, so the report can account for it. Step 7 starts each waiting child the moment it becomes ready.
 
 One **workspace** per child — never two agents inside one workspace, because they would share a checkout and a branch. Name the workspace `<short-slug>-<child-number>`.
 
@@ -182,13 +212,13 @@ ws=$(ws_create "<short-slug>-<child>" "issue-<child>-<short-slug>" "<base branch
      /tmp/epic-<number>/prompt-<child>.md)
 term=$(ws_agent "$ws")
 link=$(ws_link "$ws")
-printf '%s\t%s\t%s\t%s\t-\t%s\t-\t%s\n' "<child>" "$ws" "$term" "$link" "running" "base=<base branch>" \
+printf '%s\t%s\t%s\t%s\t-\t%s\t-\t%s\n' "<child>" "$ws" "$term" "$link" "running" "base=<start base>" \
   >> /tmp/epic-<number>/ledger.tsv
 ```
 
 Children get `gh` credentials from the workspace's own setup, not from you; a child without them takes the blocked off-ramp and you report it.
 
-**Ledger columns:** `issue  workspace  agent  link  lastSeen  phase  prUrl  notes`, tab-separated, with `-` for an empty cell (bash collapses empty tab-separated fields otherwise). `lastSeen` is a checksum of the transcript as of the last sweep, which is how the loop tells "nothing new" from "new output" without a server-side cursor. Phases: `running`, `asking`, `stalled`, `done`, `blocked`, `failed`, `skipped`, `not-started`. `notes` holds relayed decisions and merge-order facts, appended with `; `. The ledger is the only record of transcript checksums and decisions until the final report is posted; keep it current.
+**Ledger columns:** `issue  workspace  agent  link  lastSeen  phase  prUrl  notes`, tab-separated, with `-` for an empty cell (bash collapses empty tab-separated fields otherwise). `lastSeen` is a checksum of the transcript as of the last sweep, which is how the loop tells "nothing new" from "new output" without a server-side cursor. Phases: `running`, `asking`, `stalled`, `done`, `blocked`, `failed`, `skipped`, `not-started`. `notes` holds relayed decisions and merge-order facts, appended with `; `. For a chain member, also record its place in the stack: `chain=<bottom issue>; below=#<N>` (`below=base` for the bottom layer), so the stacking order survives compaction. `base=` is what the child was started on; `below=` is the layer its PR must end up on, and the two differ for a child that shares its blocker with a sibling. The ledger is the only record of transcript checksums and decisions until the final report is posted; keep it current.
 
 **Confirm each workspace provisioned, and read its branch back:** `ws_branch "$ws"` must be non-empty and is the branch you use from here on. Runners commonly namespace new branches under a project prefix, so the branch you asked for is not necessarily the branch you got — every prompt, stack link and rebase instruction downstream uses the real name. If the workspace never provisions, retry `ws_create` once, then record `failed`.
 
@@ -213,10 +243,14 @@ while [ $changed = 0 ] && grep -q $'\trunning\t' "$L"; do
     # stopped with nothing new since the last sweep (e.g. just after a relay): still running
     [ "$now" = "$seen" ] && [ "$state" != gone ] && continue
     text=$(tail -200 /tmp/epic-$1/transcript-$n.txt)
+    # A child is sent back to work more than once (stack assembly, cascades), so an old sentinel is still
+    # in the transcript. Only a sentinel beyond the ones already counted means done.
+    cnt=$(grep -oE "EPIC-CHILD-DONE issue=$n [^\"]*pr=https://" /tmp/epic-$1/transcript-$n.txt | wc -l)
+    old=$(cat /tmp/epic-$1/sentinels-$n 2>/dev/null || echo 0)
     if   [ ! -s /tmp/epic-$1/transcript-$n.txt ];           then phase=stalled
-    elif grep -q "EPIC-CHILD-DONE issue=$n "    <<<"$text"; then phase=done
-         pr=$(grep -oE "EPIC-CHILD-DONE issue=$n [^\"]*pr=[^ \"]+" <<<"$text" | tail -1 | sed "s/.*pr=//")
-    elif grep -q "EPIC-CHILD-BLOCKED issue=$n " <<<"$text"; then phase=blocked
+    elif [ "$cnt" -gt "$old" ];                             then phase=done; echo "$cnt" > /tmp/epic-$1/sentinels-$n
+         pr=$(grep -oE "EPIC-CHILD-DONE issue=$n [^\"]*pr=https://[^ \"]+" /tmp/epic-$1/transcript-$n.txt | tail -1 | sed "s/.*pr=//")
+    elif grep -q "EPIC-CHILD-BLOCKED issue=$n reason=[^<]" <<<"$text"; then phase=blocked
     elif [ "$state" = gone ];                               then phase=stalled
     else phase=asking; fi
     echo "$(date -u +%FT%TZ) #$n state=$state -> $phase ${pr:--}"
@@ -230,20 +264,64 @@ done
 
 Run it with `run_in_background`; act on every line it prints; relaunch.
 
-Assume `ws_transcript` has **no cursor**: each sweep re-reads it whole and compares checksums, and `tail -200` is the classification window rather than the entire history. The sentinel match is therefore weaker than a cursor-paged one — a tool result that quotes `EPIC-CHILD-DONE` would match — which is exactly why **every `done` is cross-checked against `gh pr view` below** before it is believed. (If your runner does offer a blocking wait or an `--after` cursor, use it; the loop above is the portable floor, not a ceiling.)
+Assume `ws_transcript` has **no cursor**: each sweep re-reads it whole and compares checksums, and `tail -200` is the classification window rather than the entire history. A child is sent back to `running` after it has already reported done (stack assembly, cascades, review fixes), so the loop counts `EPIC-CHILD-DONE` lines in `/tmp/epic-<number>/sentinels-<child>` and only a line beyond that count is `done`; a child that stops mid-assembly with a question is `asking`, not `done` on the strength of its old sentinel. The pattern requires `pr=https://`, which the placeholder in the child's own prompt does not match. The sentinel match is therefore weaker than a cursor-paged one — a tool result that quotes `EPIC-CHILD-DONE` would match — which is exactly why **every `done` is cross-checked against `gh pr view` below** before it is believed. (If your runner does offer a blocking wait or an `--after` cursor, use it; the loop above is the portable floor, not a ceiling.)
 
 Cross-check a `done` report before trusting it: `gh pr view <url> --json state,baseRefName,headRefName` must show an open PR. Take the real branch name from `headRefName`, not from the prompt. A `done` with no findable PR becomes `asking` — this is also the guard against a sentinel the agent merely quoted; message the child: "No open PR found for your branch. Push the branch, open the PR, and end with the EPIC-CHILD-DONE line again."
 
-### 7. Grow Each Chain and Link the Stack
+### 7. Start What Is Ready, Assemble Each Chain, Link the Stack
 
-When a chain member's phase becomes `done` (verified, step 6) and `git ls-remote --heads origin <headRefName>` shows its branch, link first (below), then spawn the next child in that chain (step 4 and 5) with `<headRefName>` as the `ws_create` base — the layer below is what the new workspace *starts from*; the branch argument is still the child's own new branch. If the branch is not on origin, message the child: "Your branch is not on origin. Push it and end with the EPIC-CHILD-DONE line again," and set it back to `running`. The next child's PR targets that branch because waiting for a human to merge the layer below would outlive this session. If `gh pr view` shows the layer below already `MERGED`, base the next child on the base branch instead; merged layers are left out of `gh stack link`, and if every layer below has merged the child is standalone. A layer that merges *after* the child above was spawned is fine: GitHub retargets the child's PR to the base branch on its own.
+Every time the poll loop wakes you, do these in order: verify each new `done` (step 6), **start every child that has just become ready**, then assemble, then link. Starting comes first because it is the long pole; assembly is one short rebase round per layer, not a build. The only start that waits on an assembly is a child with two or more blockers, which needs them on one branch.
 
-Each child opens its PR against the right base itself, so `gh stack link` only has to record the chain. Link as soon as the second PR in a chain is verified `done`, **PR URLs only** (branch-name arguments make `gh stack link` push branches from your checkout, which does not have them):
+**Start what is ready.** Re-apply the table in step 2 to every `not-started` child that is `waiting on #N`. For each one that is now ready and has a slot, write its prompt with its start base (step 4) and spawn it (step 5) with that branch as the `ws_create` base — the blocker's branch is what the new workspace *starts from*; the branch argument is still the child's own new branch. Replace the child's `not-started` ledger row with the new `running` row; never leave two rows for one issue. Several children usually become ready at once: spawn them all, not one. If a `done` blocker's branch is not on origin, message that child: "Your branch is not on origin. Push it and end with the EPIC-CHILD-DONE line again," and set it back to `running`.
+
+**A layer is *in place* when** it is `done` and verified, its branch is on origin, and its single commit's parent is the head of the layer below it in the chain order (the base branch, for the bottom layer). Check with git, then record `inplace=<head sha>` in the layer's `notes`:
 
 ```bash
-# second PR of a chain: create the stack, bottom to top
+git fetch origin <below-branch> <layer-branch>
+git rev-list --count origin/<below-branch>..origin/<layer-branch>   # must print 1
+git rev-parse origin/<layer-branch>^                                # must equal: git rev-parse origin/<below-branch>
+gh pr view <layer PR URL> --json baseRefName -q .baseRefName        # must print <below-branch>
+```
+
+For the bottom layer only the first check applies, against the base branch; any other count goes back to the child with the history contract from step 4. A layer that was started on the layer directly below it, and finds that layer unmoved, passes all three and is in place the moment it is `done`, with no message sent. A layer started on anything else — a blocker it shares with a sibling, or the base branch — fails the second check and needs assembly.
+
+**The rule: assemble a layer the moment it is `done`, the layer below it is in place, and it is not in place itself.** Check every chain against this rule on each wake. A layer that is `done` while the layer below is still building waits as `done`, with no `inplace=` yet; nothing is sent to it until the layer below is in place, so it rebases once, onto a head that is final. Different chains assemble at the same time.
+
+To assemble a layer, write the message below to `/tmp/epic-<number>/assemble-<child>.md` with every slot filled, send its contents (`ws_send "$ws" "$term" "$(cat /tmp/epic-<number>/assemble-<child>.md)"`), set the layer's phase back to `running` so the loop catches the second sentinel, and append `assembling onto <below-branch>@<below sha>` to its `notes`. Read `<below sha>` fresh with `git ls-remote --heads origin <below-branch>` when you send, and correct the layer below's `inplace=` note if it has moved:
+
+```
+Stack assembly for #<child>. Your PR sits on top of #<below> in the stack. #<below> is finished:
+branch <below-branch>, head <below sha>, PR <below PR URL>. Do all of this now:
+1. Your branch must be exactly one commit of your own. If you have more, squash them into one first.
+   Then move that commit onto the layer below:
+   git fetch origin && git rebase --onto origin/<below-branch> HEAD~1
+2. Resolve every conflict. In a file a lower layer also changed, keep the lower layer's version and
+   re-apply only your own change on top of it.
+3. Re-run your verification on the rebased branch and replace the "## Verification" log in the PR body.
+4. If step 2 resolved a conflict, run working-on-an-issue's review step again on the new diff and
+   update "## Code review". Fixes go into the same single commit.
+5. Keep it ONE commit whose parent is origin/<below-branch>. Push with --force-with-lease. Never merge
+   <below-branch> or the trunk into your branch. Then retarget the PR:
+   gh pr edit <this PR URL> --base <below-branch>
+6. From now on <below-branch> is your base. Wherever your original instructions name another branch in
+   the history contract, use <below-branch> instead: every later squash and rebase is onto
+   origin/<below-branch>.
+7. End your turn with the EPIC-CHILD-DONE line again.
+```
+
+When the layer reports `done` again, run the three checks above before believing it, then record `inplace=<new head sha>` and go through the same order again: start what is now ready (a child with two or more blockers may have been waiting for exactly this), assemble the layer above if the rule now holds, then link. A layer that fails a check gets the assembly message again with the failing check named.
+
+- **A child still building on a layer that gets assembled.** Assembly rewrites the layer's branch, so a child started on it is now on an old head. Send it nothing while it builds. When it is `done` it fails the second check and is assembled like any other layer; `git rebase --onto origin/<below-branch> HEAD~1` moves its one commit whatever it was built on.
+- **The layer below has already merged.** If `gh pr view` shows it `MERGED`, the layer sits on the base branch instead: send the same message with the base branch as `<below-branch>`. Merged layers are left out of `gh stack link`, and if every layer below has merged the child is standalone. A layer that merges *after* the layer above was assembled is fine: GitHub retargets the PR above to the base branch on its own.
+- **A layer that will not finish.** A chain member that ends `skipped`, `blocked` or `failed` is taken out of the stacking order, along with every child recorded `not-started: blocked by` it. Recompute the chains from the children that remain, by the rule in step 2: each remaining layer sits on the nearest remaining layer below it and assembles by the same rule, and a child left with no dependency edge to any remaining child is standalone, with its PR on the base branch.
+- **No `ws_send`.** Deliver the assembly message by restarting the layer's agent the way step 8 restarts a `stalled` child: a new agent in the same workspace, or a fresh workspace on the layer's **existing** branch where the runner cannot restart in place. Its prompt file is the child's original `prompt-<child>.md`, then the line "The PR for this issue already exists: <PR URL>. Do not redo the work. Carry out the stack assembly below.", then `assemble-<child>.md`. Update `workspace`, `agent` and `link` in the ledger and reset `lastSeen` to `-`.
+
+**Link the stack.** Every in-place PR already points at the layer below it, so `gh stack link` only has to record the chain. Link as soon as the second layer of a chain is in place, **PR URLs only** (branch-name arguments make `gh stack link` push branches from your checkout, which does not have them):
+
+```bash
+# second layer in place: create the stack, bottom to top
 gh stack link <bottom PR URL> <next PR URL>
-# every later PR: grow the stack by number
+# every later layer: grow the stack by number
 gh stack link <stack-number> <next PR URL>
 ```
 
@@ -253,19 +331,19 @@ Pass `--base <integration branch>` when the epic named one other than the reposi
 gh api graphql -f query='{ repository(owner:"<owner>",name:"<repo>"){ pullRequest(number:<bottom PR>){ stack { number baseRefName size entries(first:20){ nodes { position pullRequest { number headRefName baseRefName } } } } } } }'
 ```
 
-`stack.number` is the stack number; `entries` must list every PR of the chain in order. (`added_to_stack` also appears on each PR's issue timeline.) Append `stack=<number>` to the `notes` of every PR in the chain. If the link command fails or the stack is missing a PR, record it in `notes`, keep spawning, and retry the link during step 9 with the same URLs. Never put two chains, or a standalone PR, into one stack: a stack merges atomically and in order, so stacking unrelated work makes one blocked review hold all of them.
+`stack.number` is the stack number; `entries` must list every in-place PR of the chain in order. (`added_to_stack` also appears on each PR's issue timeline.) Append `stack=<number>` to the `notes` of every PR in the chain. If the link command fails or the stack is missing a PR, record it in `notes`, keep assembling, and retry the link during step 9 with the same URLs. Never put two chains, or a standalone PR, into one stack: a stack merges atomically and in order, so stacking unrelated work makes one blocked review hold all of them.
 
-**Keep the stack linear.** Whenever a layer's head moves — review fixes, a rebase onto a moved trunk — every layer above it is now non-linear and must be rebuilt, bottom-up, one at a time:
+**Keep the stack linear.** Whenever an in-place layer's head moves — review fixes, a rebase onto a moved trunk — every in-place layer above it is now non-linear and must be rebuilt, bottom-up, one at a time. A layer above that is not in place yet needs nothing: it will be assembled onto the new head.
 
-1. Record the moved layer's old and new head SHAs.
+1. The moved layer's old head is the SHA in its `inplace=` note. Read its new head and update the note.
 2. `ws_send` the child directly above it: "`<below-branch>` moved from `<old sha>` to `<new sha>`. Rebase your single commit onto it: `git fetch origin && git rebase --onto origin/<below-branch> <old sha>`, resolve conflicts in your own code only, keep it one commit, push with `--force-with-lease`, then end with the EPIC-CHILD-DONE line again." Set its phase to `running`.
-3. When it reports done, verify (step 9), then repeat for the next layer up, with this layer's old and new SHAs.
+3. When it reports done, run the three checks above on it, then repeat for the next layer up, with this layer's old and new SHAs.
 
 Only the bottom layer ever rebases onto the trunk, and only when the trunk has moved in a way GitHub reports as non-linear or a ruleset requires an up-to-date branch; it does so the same way (rebase, one commit, lease), and then the cascade above runs. If every child in a chain is idle and the layers are single commits, the coordinator may run the cascade itself with `gh stack rebase` followed by `gh stack push` from a checkout that has the branches; a conflict stops it and lists files — do not resolve those yourself, hand them to the layer's child. Where `ws_send` is unavailable, the coordinator-side `gh stack rebase` path and a respawn with a cascade-specific prompt are the only two options; pick the first when the layers are clean, and report the chain as needing a human when neither works.
 
 ### 8. Unblock
 
-A child in `asking` stopped without a sentinel line. Read the assistant text at the end of `/tmp/epic-<number>/transcript-<n>.txt` and decide:
+A child in `asking` stopped without a new sentinel line. Read the assistant text at the end of `/tmp/epic-<number>/transcript-<n>.txt` and decide. If the last thing there is a message you sent, the child has not picked it up yet: set it back to `running` and relaunch the loop, which now waits for new output.
 
 - **How-question** (file location, naming, which pattern, whether to proceed without approval, PR base, which existing signal to use for a concept like "new user"): answer from the epic thread, the child issue, sibling transcripts, and repo conventions:
   ```bash
@@ -278,7 +356,7 @@ A child in `asking` stopped without a sentinel line. Read the assistant text at 
 
 Every relay is a decision made on the developer's behalf — it goes in `notes` and in the report. Never shut down a child for asking; shut one down only when it is still `working` past the wall-clock budget with no pushed commits, and say so.
 
-**Review fixes go into the layer's single commit.** You do not produce findings yourself; these come from the developer or a reviewer on the PR. When findings are relayed to a child, its instruction ends with the history contract from step 4: squash the fixes into the one commit, rebase onto the current head of the layer below, push with `--force-with-lease`, then the sentinel. A layer that moves this way triggers the cascade in step 7 for everything above it, so relay review findings to lower layers first and let each cascade finish before relaying to the next layer up.
+**Review fixes go into the layer's single commit.** You do not produce findings yourself; these come from the developer or a reviewer on the PR. When findings are relayed to a child, its instruction ends with the history contract from step 4: squash the fixes into the one commit, rebase onto the current head of the layer below, push with `--force-with-lease`, then the sentinel. An in-place layer that moves this way triggers the cascade in step 7 for every in-place layer above it, so relay review findings to lower layers first and let each cascade finish before relaying to the next layer up.
 
 ### 9. Verify
 
@@ -289,7 +367,9 @@ gh pr view <url> --json number,url,state,isDraft,baseRefName,headRefName,body,me
 gh pr diff <url> --name-only | sort > /tmp/epic-<number>/files-<child>.txt
 ```
 
-Checks: open, not draft, expected base, body contains `Fixes #<child>` (a `Refs #<child>` means the child is **incomplete** — report it that way), `## Assumptions`, `## Verification`, and `## Code review`. Read CI status once; do not wait on it.
+Step 9 runs once, after every child has reached a final phase and every chain is assembled: no child is still `waiting on` a blocker that is `done`, and no chain member is `done` without `inplace=` in its `notes`. If either is true, go back to step 7.
+
+Checks: open, not draft, expected base (the layer below for a chain layer above the bottom; the base branch for everything else), body contains `Fixes #<child>` (a `Refs #<child>` means the child is **incomplete** — report it that way), `## Assumptions`, `## Verification`, and `## Code review`. Read CI status once; do not wait on it.
 
 **Child PRs arrive already reviewed. Do not review them again.** `working-on-an-issue` reviews each PR and fixes the findings before the child reports done, so a second review from you costs tokens and produces findings no child was asked to act on. Treat the child's review record as part of its result:
 
@@ -297,7 +377,7 @@ Checks: open, not draft, expected base, body contains `Fixes #<child>` (a `Refs 
 - From `## Recommended follow-up issues`, append every entry to `notes` as `follow-up: <title> (<why>)`. Do not file them, and do not send them back to the child to fix: they are out of the child's scope by definition.
 - A PR with no `## Code review` section was handed over unreviewed. `ws_send` the child: "Your PR has no Code review section. Run the review step of working-on-an-issue, record it in the PR body, then end with the EPIC-CHILD-DONE line again," and set its phase back to `running`. Without `ws_send`, record `review=missing` in `notes` and report it.
 
-Then intersect the changed-file lists pairwise (`comm -12`), skipping pairs that are both in the same chain, since those already build on each other. Two PRs that touch the same file are a dependency the issues did not declare, so treat them as a chain: pick the landing order (a chain member before a standalone PR; otherwise the smaller change goes second; a standalone joining a chain rebases onto the chain's top) and `ws_send` the second PR's agent — "Rebase your single commit onto `origin/<first headRefName>` with `--force-with-lease`, retarget the PR base to that branch with `gh pr edit --base`, then end with the EPIC-CHILD-DONE line again" — set its phase back to `running` so the loop catches the second sentinel, then link the pair with `gh stack link` as in step 7. The child does the rebase, not you: it has the context to resolve conflicts in code you never read.
+Then intersect the changed-file lists pairwise (`comm -12`), skipping pairs that are both in the same chain, since those already sit on each other. Two PRs that touch the same file are a dependency the issues did not declare, so stack them: pick the landing order (a chain member before a standalone PR; otherwise the smaller change goes second), and the second PR becomes a new top layer — on top of the chain's current top layer if the first PR is in a chain, on top of the first PR if both were standalone. Send the second PR's agent the assembly message from step 7 with that layer as `<below-branch>`, set its phase back to `running`, and when it is in place link it with `gh stack link`. The child does the rebase, not you: it has the context to resolve conflicts in code you never read. Whenever step 9 sends a child back to `running`, return to step 6 and run step 9 again when it reports.
 
 Then confirm every chain is **linear**, with git, not with the PR page:
 
@@ -308,7 +388,7 @@ git rev-list --count origin/<below>..origin/<layer>          # must print 1
 git rev-parse origin/<layer>^                                 # must equal: git rev-parse origin/<below>
 ```
 
-Any layer that fails either check has a merge commit or a stale base; run the cascade from step 7 starting at the lowest failing layer. Also confirm, for each PR above the bottom, that `gh pr view <url> --json baseRefName` equals the `headRefName` of the PR below it (or the trunk if the PR below is `MERGED`), and re-read the stack through the GraphQL query in step 7 so `entries` lists every PR. Any mismatch goes back to the PR's agent with a retarget message.
+Any in-place layer that fails either check has a merge commit or a stale base; run the cascade from step 7 starting at the lowest failing layer. Also confirm, for each PR above the bottom, that `gh pr view <url> --json baseRefName` equals the `headRefName` of the PR below it (or the trunk if the PR below is `MERGED`), and re-read the stack through the GraphQL query in step 7 so `entries` lists every PR. Any mismatch goes back to the PR's agent with a retarget message.
 
 Read the trunk's rulesets once (`gh api repos/<owner>/<repo>/rules/branches/<trunk>`): a `required_status_checks` rule with `strict_required_status_checks_policy: true` means the bottom PR must also contain the trunk's current head before it can merge, so if the trunk has moved, the bottom layer rebases onto it and the cascade runs before you report the stack as ready.
 
@@ -326,11 +406,14 @@ Post one new comment on the epic containing, per child: issue, PR link, base bra
 
 - **Coordinate, never implement**: a child issue is always done by a child workspace, even the "quick" one
 - **One workspace per child**: never two agents sharing a worktree
+- **Start a child the moment its blockers are done**: a child waits only for issues it depends on (with two or more blockers, until one branch holds them all), never for a sibling, a linearised neighbour, or the layer below it in the stack. A request for "a stack" does not change that. The cap queues ready children; it never holds one back while a slot is free
+- **Never start a child before its blockers are done**: it would have nothing to build on. Its start base is the blocker's branch, never the base branch as a workaround
+- **Stacks are assembled, not grown**: children that share a blocker build in parallel on its branch; a layer is rebased onto the layer below only when it is `done` and that layer is in place
 - **Never merge**: the PR is the approval gate for each child, exactly as in `working-on-an-issue`; a standing "don't merge" instruction on the epic outranks any urgency in the request. `gh stack merge` is for the reviewer, never for you
 - **Tool specifics live in step 0 only**: every later step calls `ws_*`; a raw runner command anywhere else is a bug
 - **One stack per dependency chain**: independent PRs stay standalone
 - **One commit per layer, always linear**: a layer is a single squashed commit on the current head of the layer below; a layer never merges its base or the trunk into itself
-- **Cascade bottom-up, with lease**: when a layer moves, every layer above is rebased onto it in order, each push `--force-with-lease`; never leave a chain half-cascaded
+- **Cascade bottom-up, with lease**: when an in-place layer moves, every in-place layer above is rebased onto it in order, each push `--force-with-lease`; never leave a chain half-cascaded
 - **Stopped is not done**: only the `EPIC-CHILD-DONE` line plus a verified PR counts
 - **Child PRs arrive reviewed**: never run your own review of a child PR; its review record and recommended follow-up issues are part of its result and go in the report
 - **Answer how, escalate what**: relayed decisions are logged; product decisions are not invented
@@ -359,6 +442,8 @@ Post one new comment on the epic containing, per child: issue, PR link, base bra
 | Read a stack back | GraphQL `pullRequest(number){ stack { number size entries(first:20){ nodes { position pullRequest { number } } } } }` | the stack number and ordered members GitHub actually recorded |
 | Confirm a chain | `gh pr view <url> --json baseRefName,headRefName` per layer | each base equals the head below it |
 | Confirm linearity | `git rev-list --count origin/<below>..origin/<layer>` and `git rev-parse origin/<layer>^` | `1`, and the head of `<below>` |
+| Is a child ready? | no blockers: at fan-out; one blocker: it is `done`; two or more: the highest in chain order is in place | start base is the base branch, or that blocker's branch |
+| Assemble a layer (child does it) | `git rebase --onto origin/<below> HEAD~1`, re-verify, `--force-with-lease`, `gh pr edit --base <below>` | sent when the layer is `done`, the layer below is in place, and it is not in place itself |
 | Cascade after a layer moved | child: `git rebase --onto origin/<below> <old base sha>` + `--force-with-lease`; coordinator fallback: `gh stack rebase` then `gh stack push` | bottom-up, one layer at a time |
 | Land a stack (reviewer, not you) | `gh stack merge <stack-number> --squash` | atomic, in order, all or nothing; requires a linear stack |
 
@@ -376,8 +461,13 @@ Post one new comment on the epic containing, per child: issue, PR link, base bra
 | Leaving a multi-fleet runner unscoped | Children get created on one target and listed from another; put the scoping flag inside every `ws_*` body |
 | Assuming the branch you asked for is the branch you got | Runners namespace branches under a project prefix; `ws_branch` before using the name anywhere |
 | Implementing a child yourself because `ws_send` is missing | Report the question in `notes` and in the final comment; a coordinator that implements stops coordinating |
-| Starting a chain member from the base branch because the layer below is "basically done" | Wait for its verified `done` and its branch on origin, then base on that branch |
-| Running a linearised sibling in parallel and rebasing it later | Spawn along the chain; an out-of-order rebase across sessions has to be repeated for every layer above it |
+| Holding a child back until the layer below it in the stack is `done` | A child waits only for its own blockers. Two children blocked by the same issue start together on that issue's branch; step 7 puts them in line afterwards |
+| Spawning along the chain, one layer at a time, because the developer asked for "a stack" | The stack is the result, not the schedule; follow the dependency graph and assemble by rebase in step 7 |
+| Starting one newly ready child when several became ready | Every wake: start all of them, up to the cap, before doing anything else |
+| Starting a child before its blocker is `done`, or from the base branch because the blocker is "basically done" | Wait for the blocker's verified `done` and its branch on origin, then base on that branch |
+| Sending the assembly message before the layer below is in place | The layer would rebase onto a head that is about to move and have to do it again; wait for `inplace=` on the layer below |
+| Messaging a child that is still building because the branch under it was rebased | Leave it alone; when it is `done` the in-place check fails and assembly moves its one commit |
+| Reporting while a chain member is `done` but not in place | The stack is half built; finish step 7 before step 9 |
 | Stacking independent PRs "to keep things together" | One stack per dependency chain; a stack merges atomically, so unrelated work would block each other |
 | Letting a layer merge its base or the trunk into itself ("Update branch", `git merge origin/main`) | The stack is no longer linear and GitHub refuses to merge it; the fix is a rebase cascade through every layer above. Rebase onto the moved base instead, one commit, `--force-with-lease` |
 | Passing branch names to `gh stack link` | PR URLs only; branch arguments are pushed from your checkout, which lacks them |
